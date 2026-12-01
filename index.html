@@ -169,7 +169,7 @@ async function checkConnection(){
 $('check').onclick = checkConnection;
 
 /* ---------- images ---------- */
-function toDataURL(file, max = 1600){
+function toDataURL(file, max = 1280){
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
@@ -192,7 +192,7 @@ function addFiles(list){
   if (!files.length) return;
   $('results').classList.remove('hidden'); $('bulk').classList.remove('hidden');
   for (const f of files){
-    const entry = {name: f.name || 'pasted-image.png', text: ''};
+    const entry = {name: f.name || 'pasted-image.png', text: '', file: f};
     results.push(entry);
     const el = document.createElement('div');
     el.className = 'item';
@@ -215,12 +215,35 @@ function setState(entry, kind, msg){
   entry.el.querySelectorAll('button').forEach(b => b.disabled = kind === 'busy');
 }
 
+// Images that are too large for the model's context make LM Studio fail ("mtmd chunk",
+// "context"); in that case retry automatically with a smaller version of the same image.
+const SIZES = [1280, 1024, 768];
 async function run(entry){
+  const t0 = performance.now();
+  for (let i = 0; i < SIZES.length; i++){
+    try{
+      if (i > 0){
+        setState(entry, 'busy', `Image too large for the model, retrying at ${SIZES[i]}px…`);
+        entry.data = await toDataURL(entry.file, SIZES[i]);
+      }
+      await runOnce(entry, t0);
+      return;
+    }catch(e){
+      const tooBig = /mtmd|context|too long|exceed|n_ctx|token/i.test(e.message);
+      if (!tooBig || i === SIZES.length - 1){
+        setState(entry, 'bad', 'Failed: ' + (e.message === 'Failed to fetch'
+          ? 'cannot reach LM Studio (server on? CORS on?)'
+          : e.message + (tooBig ? ' — increase the vision model\'s Context Length in LM Studio (e.g. 16384).' : '')));
+        return;
+      }
+    }
+  }
+}
+async function runOnce(entry, t0){
   const mode = $('mode').value;
   const prompt = mode === 'custom' ? ($('custom').value.trim() || PROMPTS.plain) : PROMPTS[mode];
   setState(entry, 'busy', 'Reading…');
-  const t0 = performance.now();
-  try{
+  {
     const r = await fetch(api() + '/chat/completions', {
       method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
@@ -239,8 +262,6 @@ async function run(entry){
     entry.text = text;
     entry.el.querySelector('.out').value = text || '(no text found)';
     setState(entry, 'ok', `Done in ${((performance.now() - t0) / 1000).toFixed(1)}s · ${text.length} characters`);
-  }catch(e){
-    setState(entry, 'bad', 'Failed: ' + (e.message === 'Failed to fetch' ? 'cannot reach LM Studio (server on? CORS on?)' : e.message));
   }
 }
 
