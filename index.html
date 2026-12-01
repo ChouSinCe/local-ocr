@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local OCR</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--text:#1f2937;--mute:#6b7280;--line:#e5e7eb;--acc:#2f6fed;--acc2:#e8effd;--ok:#16a34a;--bad:#dc2626}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b;--card:#1d2026;--text:#e8eaed;--mute:#9aa1ab;--line:#2c3038;--acc:#5b8cff;--acc2:#1e2a44}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 "Segoe UI",system-ui,-apple-system,sans-serif}
+main{max-width:1000px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:24px;margin:0}
+.sub{color:var(--mute);margin:4px 0 20px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.grow{flex:1}
+label{font-size:12px;color:var(--mute);display:block;margin-bottom:4px}
+input,select,textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:inherit}
+textarea{resize:vertical}
+.grid{display:grid;grid-template-columns:2fr 1.4fr 1fr;gap:10px}
+@media(max-width:720px){.grid{grid-template-columns:1fr}}
+button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text);padding:7px 12px}
+button:hover{border-color:var(--acc)}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.5;cursor:default}
+#drop{border:2px dashed var(--line);border-radius:14px;padding:34px 16px;text-align:center;cursor:pointer;transition:.15s}
+#drop.over{border-color:var(--acc);background:var(--acc2)}
+#drop b{font-size:17px}#drop small{display:block;color:var(--mute);margin-top:4px}
+.status{font-size:13px;color:var(--mute)}.status.ok{color:var(--ok)}.status.bad{color:var(--bad)}
+.item{display:grid;grid-template-columns:220px 1fr;gap:14px;border-top:1px solid var(--line);padding:14px 0}
+.item:first-child{border-top:0;padding-top:0}
+@media(max-width:720px){.item{grid-template-columns:1fr}}
+.item img{width:100%;border-radius:8px;border:1px solid var(--line);cursor:zoom-in}
+.item .name{font-size:12px;color:var(--mute);margin-top:4px;word-break:break-all}
+.out{min-height:160px;font:13.5px/1.5 Consolas,"Cascadia Code",monospace;white-space:pre}
+.tools{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;align-items:center}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px;margin-right:6px}
+@keyframes s{to{transform:rotate(360deg)}}
+details summary{cursor:pointer;color:var(--mute);font-size:13px}
+#lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;place-items:center;cursor:zoom-out}
+#lightbox img{max-width:94vw;max-height:94vh}
+.hidden{display:none!important}
+#camera{position:fixed;inset:0;background:#000;display:none;z-index:20}
+#camera.on{display:block}
+.camwrap{position:absolute;inset:0;display:flex;flex-direction:column}
+#video{flex:1;width:100%;height:100%;object-fit:contain;background:#000}
+.guide{position:absolute;inset:8% 6% 22% 6%;border:2px dashed rgba(255,255,255,.45);border-radius:12px;pointer-events:none}
+.cambar{position:absolute;left:0;right:0;bottom:0;padding:18px 16px 28px;display:flex;justify-content:space-between;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.cambar button{background:rgba(255,255,255,.15);color:#fff;border:1px solid rgba(255,255,255,.3)}
+.shutter{width:72px;height:72px;border-radius:50%!important;background:#fff!important;border:5px solid rgba(255,255,255,.45)!important;padding:0}
+.shutter:active{transform:scale(.93)}
+.cammsg{position:absolute;top:16px;left:0;right:0;text-align:center;color:#fff;font-size:14px;text-shadow:0 1px 3px #000}
+.flash{animation:fl .25s}@keyframes fl{from{background:#fff}to{background:#000}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Local OCR</h1>
+  <p class="sub">Extract text from images with the vision model in your own LM Studio. Images never leave your network.</p>
+
+  <div class="card">
+    <div class="grid">
+      <div><label for="api">LM Studio API address</label><input id="api" value="http://localhost:1235/v1"></div>
+      <div><label for="model">Vision model</label><select id="model"><option>qwen2.5-vl-7b-instruct</option></select></div>
+      <div><label for="mode">Output</label>
+        <select id="mode">
+          <option value="plain">Plain text</option>
+          <option value="layout">Keep layout / tables (Markdown)</option>
+          <option value="json">Key fields as JSON</option>
+          <option value="en">Translate to English</option>
+          <option value="custom">Custom instruction…</option>
+        </select></div>
+    </div>
+    <div id="customBox" class="hidden" style="margin-top:10px">
+      <label for="custom">Custom instruction</label>
+      <textarea id="custom" rows="2" placeholder="e.g. Extract the invoice number, date and total amount."></textarea>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <span id="conn" class="status">Not checked yet</span>
+      <div class="grow"></div>
+      <button id="check">Test connection</button>
+    </div>
+    <details style="margin-top:8px">
+      <summary>Setup help</summary>
+      <ol class="status" style="margin:8px 0 0 18px;padding:0">
+        <li>In LM Studio: Settings → Local Model API → turn the server <b>on</b> and turn <b>CORS on</b>.</li>
+        <li>Make sure a vision model (e.g. Qwen2.5-VL) is downloaded. Just-in-time loading will load it automatically.</li>
+        <li>From another device, use your PC's Tailscale address instead of localhost, e.g. <code>http://honglim-pc:1235/v1</code>.</li>
+        <li>If the browser asks to allow access to local network devices, click Allow.</li>
+      </ol>
+    </details>
+  </div>
+
+  <div class="card">
+    <div id="drop"><b>Drop images here</b><small>or click to choose · or paste a screenshot with Ctrl+V · several at once is fine</small></div>
+    <div class="row" style="margin-top:12px;justify-content:center">
+      <button id="chooseBtn">🖼️ Choose images</button>
+      <button id="cameraBtn" class="primary">📷 Take photo</button>
+    </div>
+    <input id="file" type="file" accept="image/*" multiple class="hidden">
+    <input id="camFile" type="file" accept="image/*" capture="environment" class="hidden">
+  </div>
+
+  <div id="results" class="card hidden"></div>
+  <div class="row hidden" id="bulk"><div class="grow"></div><button id="copyAll">Copy all</button><button id="saveAll">Download all as .txt</button><button id="clear">Clear</button></div>
+</main>
+<div id="lightbox"><img alt=""></div>
+<div id="camera">
+  <div class="camwrap">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="guide"></div>
+    <div class="cambar">
+      <button id="camClose">✕ Close</button>
+      <button id="snap" class="shutter" title="Take photo"></button>
+      <button id="camSwitch">🔄 Switch</button>
+    </div>
+    <div id="camMsg" class="cammsg"></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const PROMPTS = {
+  plain: "Extract all text from this image exactly as it appears. Keep the original line breaks and reading order. Do not add any explanation, heading or commentary. Output only the extracted text.",
+  layout: "Extract all text from this image. Preserve the layout: use Markdown tables for any tables, keep headings and bullet points. Do not add any explanation. Output only the extracted content.",
+  json: "Extract the key fields from this document (for example names, dates, numbers, amounts, IDs) as a flat JSON object with clear field names. Output only valid JSON, no explanation.",
+  en: "Extract all text from this image and translate it into English. Keep the original structure and line breaks. Output only the English text."
+};
+const store = {
+  get(k, d){ try { const v = localStorage.getItem('ocr.' + k); return v === null ? d : v; } catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem('ocr.' + k, v); } catch(e){} }
+};
+const api = () => $('api').value.trim().replace(/\/+$/, '');
+let queue = Promise.resolve();
+let results = [];
+
+/* ---------- settings ---------- */
+$('api').value = store.get('api', $('api').value);
+$('mode').value = store.get('mode', 'plain');
+$('custom').value = store.get('custom', '');
+const toggleCustom = () => $('customBox').classList.toggle('hidden', $('mode').value !== 'custom');
+toggleCustom();
+$('api').onchange = () => { store.set('api', api()); checkConnection(); };
+$('mode').onchange = () => { store.set('mode', $('mode').value); toggleCustom(); };
+$('custom').onchange = () => store.set('custom', $('custom').value);
+$('model').onchange = () => store.set('model', $('model').value);
+
+async function checkConnection(){
+  const c = $('conn');
+  c.className = 'status'; c.textContent = 'Checking…';
+  try{
+    const r = await fetch(api() + '/models', {signal: AbortSignal.timeout(6000)});
+    const data = await r.json();
+    const ids = (data.data || []).map(m => m.id).filter(id => !/embed/i.test(id));
+    if (!ids.length) throw new Error('no models found');
+    const saved = store.get('model', '');
+    const vision = ids.filter(id => /vl|vision|gemma-3|llava|pixtral|minicpm-v|ocr/i.test(id));
+    $('model').innerHTML = ids.map(id => `<option>${id}</option>`).join('');
+    $('model').value = ids.includes(saved) ? saved : (vision[0] || ids[0]);
+    c.className = 'status ok';
+    c.textContent = `Connected · ${ids.length} models` + (vision.length ? '' : ' · no vision model detected, OCR may not work');
+  }catch(e){
+    c.className = 'status bad';
+    c.textContent = 'Cannot reach LM Studio. Check the address, that the server is running and that CORS is on.';
+  }
+}
+$('check').onclick = checkConnection;
+
+/* ---------- images ---------- */
+function toDataURL(file, max = 1600){
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);   // transparent PNGs -> white
+      ctx.drawImage(img, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      res(cv.toDataURL('image/jpeg', 0.92));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Not a readable image')); };
+    img.src = url;
+  });
+}
+
+function addFiles(list){
+  const files = [...list].filter(f => f.type.startsWith('image/'));
+  if (!files.length) return;
+  $('results').classList.remove('hidden'); $('bulk').classList.remove('hidden');
+  for (const f of files){
+    const entry = {name: f.name || 'pasted-image.png', text: ''};
+    results.push(entry);
+    const el = document.createElement('div');
+    el.className = 'item';
+    el.innerHTML = `<div><img alt=""><div class="name"></div></div>
+      <div><textarea class="out" readonly placeholder="Waiting…"></textarea>
+      <div class="tools"><span class="status"><span class="spin"></span>Waiting…</span><div class="grow"></div>
+      <button data-a="copy" disabled>Copy</button><button data-a="save" disabled>.txt</button><button data-a="retry" disabled>Retry</button></div></div>`;
+    el.querySelector('.name').textContent = entry.name;
+    $('results').prepend(el);
+    entry.el = el;
+    toDataURL(f).then(d => { entry.data = d; el.querySelector('img').src = d; queue = queue.then(() => run(entry)); })
+                .catch(e => setState(entry, 'bad', e.message));
+  }
+}
+
+function setState(entry, kind, msg){
+  const s = entry.el.querySelector('.status');
+  s.className = 'status' + (kind ? ' ' + kind : '');
+  s.innerHTML = kind === 'busy' ? `<span class="spin"></span>${msg}` : msg;
+  entry.el.querySelectorAll('button').forEach(b => b.disabled = kind === 'busy');
+}
+
+async function run(entry){
+  const mode = $('mode').value;
+  const prompt = mode === 'custom' ? ($('custom').value.trim() || PROMPTS.plain) : PROMPTS[mode];
+  setState(entry, 'busy', 'Reading…');
+  const t0 = performance.now();
+  try{
+    const r = await fetch(api() + '/chat/completions', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        model: $('model').value, temperature: 0, max_tokens: 4096, stream: false,
+        messages: [{role: 'user', content: [
+          {type: 'text', text: prompt},
+          {type: 'image_url', image_url: {url: entry.data}}
+        ]}]
+      })
+    });
+    const data = await r.json();
+    if (!r.ok || data.error) throw new Error(data.error?.message || data.error || ('HTTP ' + r.status));
+    let text = data.choices?.[0]?.message?.content || '';
+    text = text.replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    text = text.replace(/^```[a-z]*\n?|\n?```$/g, '').trim();      // drop code fences around the output
+    entry.text = text;
+    entry.el.querySelector('.out').value = text || '(no text found)';
+    setState(entry, 'ok', `Done in ${((performance.now() - t0) / 1000).toFixed(1)}s · ${text.length} characters`);
+  }catch(e){
+    setState(entry, 'bad', 'Failed: ' + (e.message === 'Failed to fetch' ? 'cannot reach LM Studio (server on? CORS on?)' : e.message));
+  }
+}
+
+/* ---------- actions ---------- */
+function download(name, text){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], {type: 'text/plain;charset=utf-8'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+const base = n => n.replace(/\.[^.]+$/, '');
+$('results').addEventListener('click', e => {
+  if (e.target.tagName === 'IMG'){ $('lightbox').querySelector('img').src = e.target.src; $('lightbox').style.display = 'grid'; return; }
+  const a = e.target.dataset.a; if (!a) return;
+  const entry = results.find(r => r.el.contains(e.target));
+  if (a === 'copy'){ navigator.clipboard.writeText(entry.text); e.target.textContent = 'Copied'; setTimeout(() => e.target.textContent = 'Copy', 1200); }
+  if (a === 'save') download(base(entry.name) + '.txt', entry.text);
+  if (a === 'retry') queue = queue.then(() => run(entry));
+});
+$('copyAll').onclick = () => {
+  navigator.clipboard.writeText(results.filter(r => r.text).map(r => `--- ${r.name} ---\n${r.text}`).join('\n\n'));
+  $('copyAll').textContent = 'Copied'; setTimeout(() => $('copyAll').textContent = 'Copy all', 1200);
+};
+$('saveAll').onclick = () => download('ocr-results.txt', results.filter(r => r.text).map(r => `--- ${r.name} ---\n${r.text}`).join('\n\n'));
+$('clear').onclick = () => { results = []; $('results').innerHTML = ''; $('results').classList.add('hidden'); $('bulk').classList.add('hidden'); };
+$('lightbox').onclick = () => $('lightbox').style.display = 'none';
+
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+$('chooseBtn').onclick = () => $('file').click();
+$('camFile').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+
+/* ---------- camera ---------- */
+let stream = null, facing = 'environment';
+const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+async function openCamera(){
+  // phones: the built-in camera app gives the best photos (focus, flash, full resolution)
+  if (isMobile || !navigator.mediaDevices?.getUserMedia){ $('camFile').click(); return; }
+  $('camera').classList.add('on');
+  $('camMsg').textContent = 'Starting camera…';
+  await startStream();
+}
+async function startStream(){
+  stopStream();
+  try{
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {facingMode: facing, width: {ideal: 1920}, height: {ideal: 1080}}, audio: false});
+    $('video').srcObject = stream;
+    $('camMsg').textContent = 'Fit the text inside the frame, then press the white button';
+  }catch(e){
+    $('camMsg').textContent = window.isSecureContext
+      ? 'Camera not available or permission denied. Allow camera access in the browser and try again.'
+      : 'The camera only works over https or localhost (e.g. on GitHub Pages), not from a local file.';
+  }
+}
+function stopStream(){ if (stream){ stream.getTracks().forEach(t => t.stop()); stream = null; } }
+function closeCamera(){ stopStream(); $('camera').classList.remove('on'); }
+$('cameraBtn').onclick = openCamera;
+$('camClose').onclick = closeCamera;
+$('camSwitch').onclick = () => { facing = facing === 'environment' ? 'user' : 'environment'; startStream(); };
+$('snap').onclick = () => {
+  const v = $('video');
+  if (!v.videoWidth) return;
+  const cv = document.createElement('canvas');
+  cv.width = v.videoWidth; cv.height = v.videoHeight;
+  cv.getContext('2d').drawImage(v, 0, 0);
+  $('camera').classList.remove('flash'); void $('camera').offsetWidth; $('camera').classList.add('flash');
+  cv.toBlob(b => {
+    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '');
+    addFiles([new File([b], `photo-${stamp}.jpg`, {type: 'image/jpeg'})]);
+    closeCamera();
+  }, 'image/jpeg', 0.92);
+};
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeCamera(); });
+$('file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles(e.dataTransfer.files));
+window.addEventListener('dragover', e => e.preventDefault());
+window.addEventListener('drop', e => e.preventDefault());
+document.addEventListener('paste', e => { if (e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'INPUT') addFiles(e.clipboardData.files); });
+
+checkConnection();
+</script>
+</body>
+</html>
