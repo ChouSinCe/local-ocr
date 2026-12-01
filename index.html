@@ -61,7 +61,7 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px}
 
   <div class="card">
     <div class="grid">
-      <div><label for="api">LM Studio API address</label><input id="api" value="http://localhost:1235/v1"></div>
+      <div><label for="api">LM Studio API address</label><input id="api" value="http://localhost:1234/v1"></div>
       <div><label for="model">Vision model</label><select id="model"><option>qwen2.5-vl-7b-instruct</option></select></div>
       <div><label for="mode">Output</label>
         <select id="mode">
@@ -86,7 +86,8 @@ details summary{cursor:pointer;color:var(--mute);font-size:13px}
       <ol class="status" style="margin:8px 0 0 18px;padding:0">
         <li>In LM Studio: Settings → Local Model API → turn the server <b>on</b> and turn <b>CORS on</b>.</li>
         <li>Make sure a vision model (e.g. Qwen2.5-VL) is downloaded. Just-in-time loading will load it automatically.</li>
-        <li>From another device, use your PC's Tailscale address instead of localhost, e.g. <code>http://honglim-pc:1235/v1</code>.</li>
+        <li>On the PC running LM Studio, use <code>http://localhost:1234/v1</code>.</li>
+        <li>From a phone or other device: on the PC run <code>tailscale serve --bg 1234</code>, then use the https address it prints plus <code>/v1</code> (e.g. <code>https://my-pc.tailxxxx.ts.net/v1</code>). Plain <code>http://192.168…</code> addresses are blocked by the browser on this https page.</li>
         <li>If the browser asks to allow access to local network devices, click Allow.</li>
       </ol>
     </details>

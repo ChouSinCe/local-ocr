@@ -12,9 +12,10 @@ A one-page web app that extracts text from images using a vision model running i
 ## Setup
 1. In LM Studio: **Settings → Local Model API** → server **on**, **CORS on**.
 2. Download a vision model, e.g. `qwen2.5-vl-7b-instruct`.
-3. Open the page and set the API address (default `http://localhost:1235/v1`), then **Test connection**.
-4. From another device, use the PC's Tailscale address, e.g. `http://my-pc:1235/v1`.
-   Do not expose LM Studio directly to the internet.
+3. On the PC running LM Studio, use `http://localhost:1234/v1`, then **Test connection**.
+4. From a phone or other device, run `tailscale serve --bg 1234` on the PC and use the https
+   address it prints plus `/v1`. Plain `http://192.168…` addresses are blocked by browsers on the
+   https (GitHub Pages) version. Do not expose LM Studio directly to the internet.
 
 ## Host on GitHub Pages
 Put `index.html` in a repository → **Settings → Pages** → deploy from the `main` branch.
